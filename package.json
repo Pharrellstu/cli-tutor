@@ -9,6 +9,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -b packages/shared packages/server",
+    "build": "tsc -b packages/shared packages/server && npm run build -w @cli-tutor/web",
+    "start": "node packages/server/dist/cli.js",
     "dev": "npm run dev -w @cli-tutor/server"
   },
   "devDependencies": {

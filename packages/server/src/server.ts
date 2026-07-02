@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
+import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
 import { stepKey, type LoadedCourse } from "@cli-tutor/shared";
 import { loadCourse, CourseValidationError, findStep, orderedStepKeys } from "./courseLoader.js";
@@ -37,6 +38,9 @@ interface StepParams extends CourseParams {
 
 export async function buildServer(opts: ServerOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
+  // Local tool: only ever reached from the user's own browser. CORS is open so
+  // `next dev` (port 3000) can hit the API during development.
+  await app.register(cors, { origin: true });
   await app.register(websocket);
   const registry = new Registry(opts.registryPath);
   const runner = opts.runner ?? new ClaudeCodeRunner();
