@@ -6,3 +6,4 @@ dist/
 coverage/
 fixtures/*/progress.json
 .playwright-mcp/
+packages/web/out/
