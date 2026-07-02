@@ -16,9 +16,15 @@ import { runStepTest, runCheckCommand } from "./testRunner.js";
 import { Registry } from "./registry.js";
 import { resolveInside, PathEscapeError } from "./paths.js";
 import { attachPtySession } from "./pty.js";
+import { detectClaudeCode, ClaudeCodeRunner } from "./agents/claudeCode.js";
+import { JobStore } from "./agents/jobs.js";
+import { TutorService } from "./agents/tutor.js";
+import type { AgentRunner, GenerationSpec } from "./agents/types.js";
 
 export interface ServerOptions {
   registryPath?: string;
+  /** Injectable for tests; defaults to the real Claude Code runner */
+  runner?: AgentRunner;
 }
 
 interface CourseParams {
@@ -33,6 +39,9 @@ export async function buildServer(opts: ServerOptions = {}): Promise<FastifyInst
   const app = Fastify({ logger: false });
   await app.register(websocket);
   const registry = new Registry(opts.registryPath);
+  const runner = opts.runner ?? new ClaudeCodeRunner();
+  const jobs = new JobStore(runner, registry);
+  const tutor = new TutorService(runner);
 
   const getCourse = (id: string): LoadedCourse => {
     const entry = registry.find(id);
@@ -257,6 +266,103 @@ export async function buildServer(opts: ServerOptions = {}): Promise<FastifyInst
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, req.body.content, "utf8");
       return { ok: true };
+    },
+  );
+
+  // ---- Agents & generation ----
+
+  app.get("/api/agents", async () => ({ agents: [await detectClaudeCode()] }));
+
+  app.post<{ Body: Omit<GenerationSpec, "platform"> }>("/api/generate", async (req, reply) => {
+    const { language, level, projectGoal, folder, background } = req.body;
+    if (!language || !level || !projectGoal || !folder)
+      return reply.code(400).send({ error: "language, level, projectGoal and folder are required" });
+    if (!path.isAbsolute(folder))
+      return reply.code(400).send({ error: "folder must be an absolute path" });
+    if (fs.existsSync(folder) && fs.readdirSync(folder).length > 0)
+      return reply.code(400).send({ error: "folder must be empty or not exist yet" });
+    const job = jobs.start({
+      language,
+      level,
+      projectGoal,
+      background,
+      folder,
+      platform: process.platform,
+    });
+    return reply.code(202).send({ jobId: job.id });
+  });
+
+  app.get<{ Params: { jobId: string } }>("/api/generate/:jobId", async (req, reply) => {
+    const job = jobs.get(req.params.jobId);
+    if (!job) return reply.code(404).send({ error: "Unknown job" });
+    return {
+      status: job.status,
+      events: job.events,
+      error: job.error,
+      courseId: job.courseId,
+    };
+  });
+
+  app.get<{ Params: { jobId: string } }>(
+    "/api/generate/:jobId/stream",
+    { websocket: true },
+    (socket, req) => {
+      const { jobId } = req.params as { jobId: string };
+      const unsubscribe = jobs.subscribe(jobId, (e) => {
+        if (socket.readyState !== socket.OPEN) return;
+        if ("done" in e) {
+          const job = jobs.get(jobId);
+          socket.send(
+            JSON.stringify({ type: "end", status: job?.status, error: job?.error, courseId: job?.courseId }),
+          );
+          socket.close();
+        } else {
+          socket.send(JSON.stringify({ type: "event", ...e }));
+        }
+      });
+      if (!unsubscribe) {
+        socket.close(4004, "Unknown job");
+        return;
+      }
+      socket.on("close", unsubscribe);
+    },
+  );
+
+  // ---- Tutor ----
+
+  app.get<{ Params: StepParams }>(
+    "/api/courses/:id/steps/:moduleDir/:stepDir/tutor",
+    { websocket: true },
+    (socket, req) => {
+      const { id, moduleDir, stepDir } = req.params as StepParams;
+      const entry = registry.find(id);
+      if (!entry) {
+        socket.close(4004, "Unknown course");
+        return;
+      }
+      socket.on("message", (raw) => {
+        let msg: { question?: string; lastTestOutput?: string };
+        try {
+          msg = JSON.parse(String(raw));
+        } catch {
+          return;
+        }
+        if (!msg.question) return;
+        const course = loadCourse(entry.path);
+        tutor
+          .ask(course, moduleDir, stepDir, msg.question, msg.lastTestOutput, (text) => {
+            if (socket.readyState === socket.OPEN)
+              socket.send(JSON.stringify({ type: "delta", text }));
+          })
+          .then(({ reply }) => {
+            if (socket.readyState === socket.OPEN)
+              socket.send(JSON.stringify({ type: "done", reply }));
+          })
+          .catch((err: Error) => {
+            if (socket.readyState === socket.OPEN)
+              socket.send(JSON.stringify({ type: "error", error: err.message }));
+          });
+      });
     },
   );
 
