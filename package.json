@@ -8,12 +8,14 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
     "typecheck": "tsc -b packages/shared packages/server",
     "build": "tsc -b packages/shared packages/server && npm run build -w @cli-tutor/web",
     "start": "node packages/server/dist/cli.js",
     "dev": "npm run dev -w @cli-tutor/server"
   },
   "devDependencies": {
+    "@playwright/test": "^1.61.1",
     "@types/node": "^22.10.0",
     "typescript": "^5.6.0",
     "vitest": "^2.1.0"

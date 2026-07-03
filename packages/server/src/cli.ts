@@ -10,7 +10,10 @@ async function main() {
   const portArg = process.argv.indexOf("--port");
   const port = portArg !== -1 ? Number(process.argv[portArg + 1]) : DEFAULT_PORT;
 
-  const app = await buildServer();
+  const registryArg = process.argv.indexOf("--registry");
+  const registryPath = registryArg !== -1 ? process.argv[registryArg + 1] : undefined;
+
+  const app = await buildServer({ registryPath });
 
   // Serve the built web UI when present (packages/web/out in the repo;
   // bundled alongside dist in the published package).

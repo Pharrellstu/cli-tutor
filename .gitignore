@@ -7,3 +7,5 @@ coverage/
 fixtures/*/progress.json
 .playwright-mcp/
 packages/web/out/
+test-results/
+playwright-report/
