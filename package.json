@@ -10,9 +10,9 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "typecheck": "tsc -b packages/shared packages/server",
-    "build": "tsc -b packages/shared packages/server && npm run build -w @cli-tutor/web",
+    "build": "tsc -b packages/shared packages/server && npm run build -w @cli-tutor/web && node packages/server/scripts/bundle.mjs",
     "start": "node packages/server/dist/cli.js",
-    "dev": "npm run dev -w @cli-tutor/server"
+    "dev": "npm run dev -w cli-tutor"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",

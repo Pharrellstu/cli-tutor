@@ -9,3 +9,4 @@ fixtures/*/progress.json
 packages/web/out/
 test-results/
 playwright-report/
+*.tgz
